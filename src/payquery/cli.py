@@ -1,4 +1,4 @@
-"""Command line: payquery init-db | report | sql."""
+"""Command line: payquery init-db | report | sql | ask."""
 
 from __future__ import annotations
 
@@ -6,16 +6,15 @@ import argparse
 import os
 import sys
 
-from payquery.db import connect, create_database, run_query
+from payquery.config import db_path, has_api_key, load_env
+from payquery.db import connect, create_database, run_query, schema_sql
 from payquery.formatting import format_table
 from payquery.reports import QUERY_NAMES, run_report
-
-DEFAULT_DB = os.environ.get("PAYQUERY_DB", "data/payquery.db")
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="payquery", description="Analytics for a BNPL payments database")
-    parser.add_argument("--db", default=DEFAULT_DB, help=f"database path (default: {DEFAULT_DB})")
+    parser.add_argument("--db", default=db_path(), help="database path (default: %(default)s)")
     sub = parser.add_subparsers(dest="command", required=True)
 
     init = sub.add_parser("init-db", help="create the database with fictitious data")
@@ -26,10 +25,30 @@ def build_parser() -> argparse.ArgumentParser:
 
     sql = sub.add_parser("sql", help="run your own SQL query")
     sql.add_argument("query")
+
+    ask = sub.add_parser("ask", help="ask a question in plain English; Claude writes the SQL")
+    ask.add_argument("question")
     return parser
 
 
+def _ask(conn, question: str) -> int:
+    if not has_api_key():
+        print("Set ANTHROPIC_API_KEY in your .env file first (see .env.example).", file=sys.stderr)
+        return 1
+    from payquery.assistant import ask
+    from payquery.llm import SqlGenerator
+
+    answer = ask(question, conn, SqlGenerator(schema=schema_sql()))
+    print(f"\nQuestion: {answer.question}\n")
+    print(f"SQL:\n{answer.sql}\n")
+    print(f"Why: {answer.reasoning}\n")
+    print(format_table(answer.result))
+    print(f"\nAnswer: {answer.answer}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
+    load_env()
     args = build_parser().parse_args(argv)
 
     if args.command == "init-db":
@@ -54,6 +73,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(format_table(report.result))
         elif args.command == "sql":
             print(format_table(run_query(conn, args.query)))
+        elif args.command == "ask":
+            return _ask(conn, args.question)
     finally:
         conn.close()
     return 0

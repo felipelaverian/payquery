@@ -1,11 +1,11 @@
 [project]
 name = "payquery"
-version = "0.1.0"
+version = "0.2.0"
 description = "Ask questions about a buy-now-pay-later payments database in plain English"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-dependencies = []
+dependencies = ["anthropic>=0.40"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.5"]
